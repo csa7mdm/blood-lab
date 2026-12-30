@@ -14,4 +14,5 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install nightly-2026-12-01 --profile minimal
       - run: cargo install cargo-fuzz --locked --version 0.13.2
-      - run: cargo +nightly-2026-12-01 fuzz run plan -- -max_total_time=120 -max_len=4096
+      - working-directory: rust
+        run: cargo +nightly-2026-12-01 fuzz run plan --fuzz-dir ../fuzz -- -max_total_time=120 -max_len=4096
