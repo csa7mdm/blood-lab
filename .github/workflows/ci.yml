@@ -1,0 +1,17 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions: read-all
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ponytail: checks the Rust original and the scripts only; add the Blood port when a pinned Linux toolchain is wired in
+      - run: cargo test --locked
+        working-directory: rust
+      - run: python3 -m py_compile bench/bench.py bench/diff.py bench/mutate.py bench/show.py

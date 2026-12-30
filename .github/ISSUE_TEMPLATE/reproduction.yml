@@ -1,0 +1,14 @@
+name: Reproduction result
+description: You ran the scripts and want to share what you got
+body:
+  - type: textarea
+    attributes:
+      label: Machine, OS and compiler versions
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Commands and raw output
+      render: text
+    validations:
+      required: true

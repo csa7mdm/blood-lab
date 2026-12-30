@@ -1,8 +1,22 @@
 # blood-lab: a real 900-line Rust tool, ported to Blood on Windows 11
 
+[![ci](https://github.com/csa7mdm/blood-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/csa7mdm/blood-lab/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+![Blood 0.0.26](https://img.shields.io/badge/Blood-0.0.26-dc1f3a)
+
 We ported [mizan-dag](https://github.com/csa7mdm/mizan-dag), a scheduler for parallel coding agents, from Rust to [Blood](https://github.com/anomalyco/blood) 0.0.26. Same input, same output, same tests. Every script and log is here.
 
 > Unofficial. Not affiliated with Anomaly. Blood is early pre-alpha and its authors say not to use it in production. We keep shipping the Rust version.
+
+## Start here
+
+| You want | Go to |
+|---|---|
+| The speed and size numbers | [Result](#result) |
+| What passing tests failed to catch | [40 planted bugs](#would-your-tests-notice-40-planted-bugs) |
+| The Blood code, next to the Rust original | [`port/main.blood`](port/main.blood), [`rust/src/main.rs`](rust/src/main.rs) |
+| To run it yourself | [Reproduce](#reproduce) |
+| To share a result or report a problem | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ## Result
 
@@ -67,3 +81,12 @@ Windows needs Clang 16+ and the Visual Studio C++ tools. Use absolute paths for 
 - `inner_ms` for startup is not comparable: Blood starts its clock after reading the file, Rust before.
 
 Apache-2.0, like the original.
+
+## More from this workshop
+
+| Project | What it does |
+|---|---|
+| [mizan-dag](https://github.com/csa7mdm/mizan-dag) | The scheduler ported here: no two agents edit the same file |
+| [mizan](https://github.com/csa7mdm/mizan) | Local-first control plane for coding agents |
+| [a2a-gateway](https://github.com/csa7mdm/a2a-gateway) | Rust edge gateway for agent-to-agent traffic |
+| [DotNetDevMCP](https://github.com/csa7mdm/DotNetDevMCP) | Compiler-backed MCP tools for .NET agents |

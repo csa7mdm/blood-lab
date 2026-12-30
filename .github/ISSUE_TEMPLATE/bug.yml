@@ -1,0 +1,14 @@
+name: Bug or wrong number
+description: Different output, a failing script, or a claim that does not hold
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What did you run and what happened?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
