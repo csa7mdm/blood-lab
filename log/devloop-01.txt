@@ -1,0 +1,4 @@
+blood check after edit: median 340 ms, min 328, max 392
+cargo check after edit: median 400 ms, min 384, max 483
+blood release build after edit: median 3237 ms, min 2915, max 3954
+cargo release build after edit (opt z, lto): median 7283 ms, min 6652, max 11531

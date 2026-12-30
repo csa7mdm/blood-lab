@@ -1,0 +1,13 @@
+[package]
+name = "mizan-dag"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency Rust DAG scheduler, lock-contention simulator, and honest break-even gate for Mizan OS"
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

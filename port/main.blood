@@ -1,0 +1,890 @@
+// Mizan DAG in Blood: conflict-free scheduler, file-lock contention simulator and honest
+// break-even gate. A port of the Rust version; same input, same output, same exit codes.
+//
+// The schedule is computed. The token and time figures are a model: every price, retry rate
+// and prefix size below is an assumption, not a measurement.
+namespace mizan_dag
+
+const USAGE: str = "Usage: mizan-dag <tasks.json> [--runs 5000] [--prefix 3000] [--paid-factor 1.0] [--log <telemetry.jsonl>]"
+const MAX_DEPTH: u64 = 64
+
+@derive(Show)
+pub struct Bad { msg: str }
+
+pub struct Task {
+    id: str
+    est_tokens: u64
+    est_secs: f64
+    read_files: Vec<str>
+    write_files: Vec<str>
+    depends_on: Vec<str>
+    non_pii: bool
+    deterministic_local: bool
+    needs_frontier: bool
+    needs_local_gpu: bool
+}
+
+pub struct Unit {
+    id: str
+    provider: str
+    paid_token_factor: f64
+    est_tokens: u64
+    est_secs: f64
+    merged_due_to_lock: bool
+    depends_on_units: Vec<u64>
+}
+
+@derive(Copy)
+pub struct SimStats {
+    tok_p10: u64
+    tok_p50: u64
+    tok_p90: u64
+    s_p10: f64
+    s_p50: f64
+    s_p90: f64
+    lock_wait: f64
+    retry_pct: f64
+}
+
+pub struct Graph { units: Vec<Unit>, conflicts: u64, waves: Vec<Vec<u64>> }
+
+// Xorshift64*
+pub struct Rng { s: u64 }
+
+@overflow(wrap)
+fn Rng.next(mut r: Rng) -> u64 {
+    let x = r.s
+    x = x ^ (x >> 12)
+    x = x ^ (x << 25)
+    x = x ^ (x >> 27)
+    r.s = x
+    x * 0x2545F4914F6CDD1Du64
+}
+
+fn Rng.uniform(mut r: Rng, lo: f64, hi: f64) -> f64 {
+    let f = (r.next() >> 11).to_f64() / 9007199254740992.0
+    lo + f * (hi - lo)
+}
+
+// ---- Strict JSON parser. Anything malformed is an error: a guessed plan is worse than none.
+
+pub enum JVal {
+    Str { v: str },
+    Num { v: f64 },
+    Bool { v: bool },
+    Arr { v: Vec<JVal> },
+    Obj { v: std.BTreeMap<str, JVal> },
+    Null,
+}
+
+pub struct Parser { s: view str, i: u64 }
+
+fn Parser.peek(p: Parser) -> u64 {
+    if p.i < p.s.len() { p.s.byte(p.i).to_u64() } else { 256 }
+}
+
+fn Parser.skip(mut p: Parser) {
+    while true {
+        let c = p.peek()
+        if c == 32 || c == 9 || c == 10 || c == 13 { p.i += 1 } else { break }
+    }
+}
+
+fn Parser.eat(mut p: Parser, c: u8) -> bool {
+    p.skip()
+    let hit = p.peek() == c.to_u64()
+    if hit { p.i += 1 }
+    hit
+}
+
+fn Parser.expect(mut p: Parser, c: u8) fails { Bad } {
+    if !p.eat(c) { fail Bad { msg: "expected '${std.text.from_scalar(c.to_u32())}' at byte ${p.i}" } }
+}
+
+fn Parser.document(mut p: Parser) -> JVal fails { Bad } {
+    let v = p.value(0)?
+    p.skip()
+    if p.i < p.s.len() { fail Bad { msg: "unexpected text after the JSON at byte ${p.i}" } }
+    v
+}
+
+fn Parser.value(mut p: Parser, depth: u64) -> JVal fails { Bad } {
+    if depth > MAX_DEPTH { fail Bad { msg: "nested deeper than $MAX_DEPTH levels" } }
+    p.skip()
+    let c = p.peek()
+    if c == 256 { fail Bad { msg: "unexpected end of input" } }
+    if c == 34 { return JVal.Str(p.string()?) }
+    if c == 91 {
+        p.i += 1
+        let arr: Vec<JVal> = []
+        if p.eat(']') { return JVal.Arr(move arr) }
+        while true {
+            arr.push(p.value(depth + 1)?)
+            if !p.eat(',') { p.expect(']')?; break }
+        }
+        return JVal.Arr(move arr)
+    }
+    if c == 123 {
+        p.i += 1
+        let map = std.BTreeMap.new<str, JVal>()
+        if p.eat('}') { return JVal.Obj(move map) }
+        while true {
+            p.skip()
+            let k = p.string()?
+            p.expect(':')?
+            let v = p.value(depth + 1)?
+            map.insert(move k, move v)
+            if !p.eat(',') { p.expect('}')?; break }
+        }
+        return JVal.Obj(move map)
+    }
+    if c == 116 { p.word("true")?; return JVal.Bool(true) }
+    if c == 102 { p.word("false")?; return JVal.Bool(false) }
+    if c == 110 { p.word("null")?; return JVal.Null }
+    JVal.Num(p.number()?)
+}
+
+fn Parser.word(mut p: Parser, w: str) fails { Bad } {
+    let i: u64 = 0
+    while i < w.len() {
+        if p.i + i >= p.s.len() || p.s.byte(p.i + i) != w.byte(i) {
+            fail Bad { msg: "unexpected value at byte ${p.i}" }
+        }
+        i += 1
+    }
+    p.i += w.len()
+}
+
+fn Parser.digits(mut p: Parser) -> u64 {
+    let start = p.i
+    while p.peek() >= 48 && p.peek() <= 57 { p.i += 1 }
+    p.i - start
+}
+
+fn Parser.number(mut p: Parser) -> f64 fails { Bad } {
+    let start = p.i
+    if p.peek() == 45 { p.i += 1 }
+    let leading_zero = p.peek() == 48
+    let n = p.digits()
+    let ok = n > 0 && !(leading_zero && n > 1)
+    if ok && p.peek() == 46 {
+        p.i += 1
+        ok = p.digits() > 0
+    }
+    if ok && (p.peek() == 101 || p.peek() == 69) {
+        p.i += 1
+        if p.peek() == 43 || p.peek() == 45 { p.i += 1 }
+        ok = p.digits() > 0
+    }
+    if !ok { fail Bad { msg: "unexpected value at byte $start" } }
+    std.num.parse_f64(p.s[start..p.i]) catch {
+        std.Malformed { .. } => fail Bad { msg: "unexpected value at byte $start" }
+    }
+}
+
+fn Parser.hex4(mut p: Parser) -> u32 fails { Bad } {
+    let v: u32 = 0
+    for k in 0..4 {
+        let c = if p.i + k < p.s.len() { p.s.byte(p.i + k) } else { 0 }
+        let d: u32 = if c >= 48 && c <= 57 { c.to_u32() - 48 }
+            else if c >= 97 && c <= 102 { c.to_u32() - 87 }
+            else if c >= 65 && c <= 70 { c.to_u32() - 55 }
+            else { fail Bad { msg: "bad \\u escape at byte ${p.i}" } }
+        v = v * 16 + d
+    }
+    p.i += 4
+    v
+}
+
+fn Parser.string(mut p: Parser) -> str fails { Bad } {
+    if p.peek() != 34 { fail Bad { msg: "expected a string at byte ${p.i}" } }
+    p.i += 1
+    let out = ""
+    let run = p.i
+    while p.i < p.s.len() {
+        let c = p.s.byte(p.i)
+        if c == 34 {
+            out.push(p.s[run..p.i])
+            p.i += 1
+            return out
+        }
+        if c < 32 { fail Bad { msg: "raw control character in a string" } }
+        if c != 92 { p.i += 1; continue }
+        out.push(p.s[run..p.i])
+        p.i += 1
+        let esc = p.peek()
+        if esc == 256 { fail Bad { msg: "unterminated string" } }
+        p.i += 1
+        let ch: u32 = if esc == 34 { 34 }
+            else if esc == 92 { 92 }
+            else if esc == 47 { 47 }
+            else if esc == 98 { 8 }
+            else if esc == 102 { 12 }
+            else if esc == 110 { 10 }
+            else if esc == 114 { 13 }
+            else if esc == 116 { 9 }
+            else if esc == 117 { p.unicode()? }
+            else { fail Bad { msg: "bad escape at byte ${p.i - 2}" } }
+        std.text.push_scalar(mut out, ch)
+        run = p.i
+    }
+    fail Bad { msg: "unterminated string" }
+}
+
+fn Parser.unicode(mut p: Parser) -> u32 fails { Bad } {
+    let u = p.hex4()?
+    if u >= 0xD800 && u < 0xDC00 && p.i + 1 < p.s.len() && p.s.byte(p.i) == 92 && p.s.byte(p.i + 1) == 117 {
+        p.i += 2
+        let low = p.hex4()?
+        if low < 0xDC00 || low >= 0xE000 { fail Bad { msg: "bad surrogate pair in \\u escape" } }
+        u = 0x10000 + ((u - 0xD800) << 10) + (low - 0xDC00)
+    }
+    if u >= 0xD800 && u < 0xE000 { fail Bad { msg: "lone surrogate in \\u escape" } }
+    u
+}
+
+fn json_str(s: str) -> str {
+    let out = "\""
+    for c in s.chars() {
+        if c == 34 { out.push("\\\"") }
+        else if c == 92 { out.push("\\\\") }
+        else if c < 32 {
+            let hex = "0123456789abcdef"
+            out.push("\\u00")
+            out.push(hex[(c / 16).to_u64()..(c / 16).to_u64() + 1])
+            out.push(hex[(c % 16).to_u64()..(c % 16).to_u64() + 1])
+        }
+        else { std.text.push_scalar(mut out, c) }
+    }
+    out.push("\"")
+    out
+}
+
+// ---- Tasks
+
+fn num(o: std.BTreeMap<str, JVal>, id: str, k: str, default: f64) -> f64 fails { Bad } {
+    match o.get_view(k) {
+        .None => default,
+        .Some(v) => match v {
+            JVal.Null => default,
+            JVal.Num { v: n } if n >= 0.0 && n <= 1e12 => n,
+            _ => fail Bad { msg: "task '$id': $k must be a number from 0 to 1e12" },
+        },
+    }
+}
+
+fn flag(o: std.BTreeMap<str, JVal>, id: str, k: str) -> bool fails { Bad } {
+    match o.get_view(k) {
+        .None => false,
+        .Some(v) => match v {
+            JVal.Null => false,
+            JVal.Bool { v: b } => b,
+            _ => fail Bad { msg: "task '$id': $k must be true or false" },
+        },
+    }
+}
+
+fn strings(o: std.BTreeMap<str, JVal>, id: str, k: str) -> Vec<str> fails { Bad } {
+    let out: Vec<str> = []
+    if o.get_view(k) is .Some(v) {
+        match v {
+            JVal.Null => {},
+            JVal.Arr { v: a } => {
+                for x in a {
+                    match x {
+                        JVal.Str { v: s } => out.push(s.clone()),
+                        _ => fail Bad { msg: "task '$id': $k must be a list of strings" },
+                    }
+                }
+            },
+            _ => fail Bad { msg: "task '$id': $k must be a list of strings" },
+        }
+    }
+    out
+}
+
+/// One spelling per file, so `src\A.cs` and `./src/a.cs` count as the same file.
+/// Case is ignored on every system: a false conflict costs time, a missed one costs work.
+pub fn normalize_path(raw: str) -> str {
+    let p = std.text.lower(raw.trim().replace("\\", "/"))
+    let parts: Vec<str> = []
+    for part in p.split("/") {
+        if part == "" || part == "." { continue }
+        let n = parts.len()
+        if part == ".." && n > 0 && parts[n - 1] != ".." { parts.truncate(n - 1) }
+        else { parts.push(part.clone()) }
+    }
+    let root = if p.starts_with("/") { "/" } else { "" }
+    "$root${std.text.join(parts, "/")}"
+}
+
+fn paths(o: std.BTreeMap<str, JVal>, id: str, k: str) -> Vec<str> fails { Bad } {
+    let out: Vec<str> = []
+    for s in strings(o, id, k)? { out.push(normalize_path(s)) }
+    out
+}
+
+pub fn parse_tasks(raw: str) -> Vec<Task> fails { Bad } {
+    // Windows editors add a BOM
+    let bom: u64 = if raw.starts_with("\u{feff}") { 3 } else { 0 }
+    let p = Parser { s: raw[bom..raw.len()], i: 0 }
+    let doc = p.document()?
+    match doc {
+        JVal.Obj { v: m } => match m.get_view("tasks") {
+            .Some(t) => match t {
+                JVal.Arr { v: a } => tasks_from(a)?,
+                _ => fail Bad { msg: "missing 'tasks' array" },
+            },
+            .None => fail Bad { msg: "missing 'tasks' array" },
+        },
+        JVal.Arr { v: a } => tasks_from(a)?,
+        _ => fail Bad { msg: "root must be object or array" },
+    }
+}
+
+fn tasks_from(arr: Vec<JVal>) -> Vec<Task> fails { Bad } {
+    if arr.is_empty() { fail Bad { msg: "no tasks to plan" } }
+    let tasks = Vec.with_capacity<Task>(arr.len())
+    let seen = std.BTreeSet.new<str>()
+    for n in 0..arr.len() {
+        match arr[n] {
+            JVal.Obj { v: o } => {
+                let id = match o.get_view("id") {
+                    .Some(v) => match v { JVal.Str { v: s } => s.trim(), _ => "" },
+                    .None => "",
+                }
+                if id == "" { fail Bad { msg: "task ${n + 1} needs a text id" } }
+                if !seen.insert(std.text.lower(id)) {
+                    fail Bad { msg: "duplicate task id '$id' (ids ignore case)" }
+                }
+                let deps: Vec<str> = []
+                let est_tokens = num(o, id, "est_tokens", 12000.0)?.to_u64()
+                let est_secs = num(o, id, "est_secs", 45.0)?
+                let read_files = paths(o, id, "read_files")?
+                let write_files = paths(o, id, "write_files")?
+                for d in strings(o, id, "depends_on")? { deps.push(std.text.lower(d.trim())) }
+                let non_pii = flag(o, id, "non_pii")?
+                let deterministic_local = flag(o, id, "deterministic_local")?
+                let needs_frontier = flag(o, id, "needs_frontier")?
+                let needs_local_gpu = flag(o, id, "needs_local_gpu")?
+                tasks.push(Task {
+                    id, est_tokens, est_secs, read_files, write_files, depends_on: deps,
+                    non_pii, deterministic_local, needs_frontier, needs_local_gpu,
+                })
+            },
+            _ => fail Bad { msg: "task ${n + 1} is not an object" },
+        }
+    }
+    tasks
+}
+
+// ---- Scheduling
+
+/// None: independent. Order: one reads what the other writes. Merge: both write one file, or
+/// both need the only GPU, so one worker does both when it can.
+@derive(Copy, Eq)
+pub enum Conflict { None, Order, Merge }
+
+fn share(x: Vec<str>, y: Vec<str>) -> bool {
+    for f in x { if y.contains(f) { return true } }
+    false
+}
+
+fn conflict(a: Task, b: Task) -> Conflict {
+    if share(a.write_files, b.write_files) || (a.needs_local_gpu && b.needs_local_gpu) {
+        Conflict.Merge
+    } else if share(a.write_files, b.read_files) || share(a.read_files, b.write_files) {
+        Conflict.Order
+    } else {
+        Conflict.None
+    }
+}
+
+fn index_of(tasks: Vec<Task>, order: Vec<u64>) -> std.BTreeMap<str, u64> {
+    let index = std.BTreeMap.new<str, u64>()
+    for i in 0..order.len() { index.insert(std.text.lower(tasks[order[i]].id), i) }
+    index
+}
+
+fn empty_sets(n: u64) -> Vec<std.BTreeSet<u64>> {
+    let v = Vec.with_capacity<std.BTreeSet<u64>>(n)
+    for _ in 0..n { v.push(std.BTreeSet.new<u64>()) }
+    v
+}
+
+fn to_vec(s: std.BTreeSet<u64>) -> Vec<u64> {
+    let v = Vec.with_capacity<u64>(s.len())
+    s.for_each { x => v.push(x) }
+    v
+}
+
+/// Task indexes in dependency order. Ties keep the input order.
+fn dependency_order(tasks: Vec<Task>) -> Vec<u64> fails { Bad } {
+    let n = tasks.len()
+    let identity: Vec<u64> = []
+    for i in 0..n { identity.push(i) }
+    let index = index_of(tasks, identity)
+    let waiting = Vec.filled<u64>(n, 0)
+    let next = empty_sets(n)
+    for i in 0..n {
+        for d in tasks[i].depends_on {
+            let .Some(from) = index.get_cloned(d) else {
+                fail Bad { msg: "task '${tasks[i].id}' depends on unknown task '$d'" }
+            }
+            if next[from].insert(i) { waiting[i] += 1 }
+        }
+    }
+    let ready = std.BTreeSet.new<u64>()
+    for i in 0..n { if waiting[i] == 0 { ready.insert(i) } }
+    let order = Vec.with_capacity<u64>(n)
+    while ready.pop_first() is .Some(i) {
+        order.push(i)
+        for j in to_vec(next[i]) {
+            waiting[j] -= 1
+            if waiting[j] == 0 { ready.insert(j) }
+        }
+    }
+    if order.len() < n { fail Bad { msg: "Dependency cycle detected in task graph (fail-closed)" } }
+    order
+}
+
+/// True when `to` can be reached from `from` through at least one other group.
+/// Merging two such groups would create a cycle.
+fn detour(next: Vec<std.BTreeSet<u64>>, from: u64, to: u64) -> bool {
+    let seen = Vec.filled<bool>(next.len(), false)
+    let stack: Vec<u64> = []
+    next[from].for_each { g => if g != to { stack.push(g) } }
+    while !stack.is_empty() {
+        let g = stack[stack.len() - 1]
+        stack.truncate(stack.len() - 1)
+        if g == to { return true }
+        if !seen[g] {
+            seen[g] = true
+            next[g].for_each { h => stack.push(h) }
+        }
+    }
+    false
+}
+
+@derive(Copy)
+pub struct Provider { name: view str, factor: f64 }
+
+fn pick_provider(tasks: Vec<Task>, members: Vec<u64>) -> (str, f64) {
+    let local = true
+    let gpu = true
+    let free = true
+    let frontier = false
+    for m in members {
+        let t = tasks[m]
+        local = local && t.deterministic_local
+        gpu = gpu && t.needs_local_gpu && !t.needs_frontier
+        free = free && t.non_pii && !t.needs_frontier
+        frontier = frontier || t.needs_frontier
+    }
+    if local { ("local-rust-python-0tok", 0.0) }
+    else if gpu { ("ollama-local-rtx2060-seq", 0.0) }
+    else if free { ("openai-free-mini-pool", 0.0) }
+    else if frontier { ("lead-frontier-single", 1.0) }
+    else { ("antigravity-flash", 0.35) }
+}
+
+/// Every conflict ends in one of two ways: the tasks share a worker, or they get an order.
+/// Edges always point forward in dependency order and a merge that would close a loop is
+/// skipped, so a plan with valid dependencies always gets a schedule.
+pub fn build_units(tasks: Vec<Task>) -> Graph fails { Bad } {
+    let order = dependency_order(tasks)?
+    let n = order.len()
+    let index = index_of(tasks, order)
+    let next = empty_sets(n)
+    for i in 0..n {
+        for d in tasks[order[i]].depends_on {
+            if index.get_cloned(d) is .Some(from) { next[from].insert(i) }
+        }
+    }
+    let conflicts: u64 = 0
+    let mergeable: Vec<(u64, u64)> = []
+    for i in 0..n {
+        for j in i + 1..n {
+            let c = conflict(tasks[order[i]], tasks[order[j]])
+            // A direct depends_on already orders the pair (map -> reduce): not a conflict.
+            if c == Conflict.None || next[i].contains(j) { continue }
+            conflicts += 1
+            next[i].insert(j)
+            if c == Conflict.Merge { mergeable.push((i, j)) }
+        }
+    }
+
+    // group[i] is the first task of i's group; `next` is kept between groups.
+    let group: Vec<u64> = []
+    for i in 0..n { group.push(i) }
+    for pair in mergeable {
+        let a = std.num.min(group[pair.0], group[pair.1])
+        let b = std.num.max(group[pair.0], group[pair.1])
+        if a == b || detour(next, a, b) || detour(next, b, a) { continue }
+        let moved = to_vec(next[b])
+        next[b].clear()
+        for g in moved { next[a].insert(g) }
+        for k in 0..n {
+            if next[k].contains(b) {
+                next[k].remove(b)
+                next[k].insert(a)
+            }
+        }
+        next[a].remove(a)
+        for k in 0..n { if group[k] == b { group[k] = a } }
+    }
+
+    let unit_of = Vec.filled<u64>(n, 0)
+    let units: Vec<Unit> = []
+    for g in 0..n {
+        if group[g] != g { continue }
+        let members: Vec<u64> = []
+        for i in g..n { if group[i] == g { members.push(order[i]) } }
+        let (provider, factor) = pick_provider(tasks, members)
+        let id = ""
+        let est_tokens: u64 = 0
+        let est_secs = 0.0
+        for k in 0..members.len() {
+            if k > 0 { id.push("+") }
+            let t = tasks[members[k]]
+            id.push(t.id)
+            est_tokens += t.est_tokens
+            est_secs += t.est_secs
+        }
+        unit_of[g] = units.len()
+        units.push(Unit {
+            id, provider, paid_token_factor: factor, est_tokens, est_secs,
+            merged_due_to_lock: members.len() > 1, depends_on_units: [],
+        })
+    }
+    for g in 0..n {
+        if group[g] != g { continue }
+        // g rises, so each list stays sorted
+        for to in to_vec(next[g]) { units[unit_of[to]].depends_on_units.push(unit_of[g]) }
+    }
+
+    // Waves: a unit runs in the first wave after everything it waits for.
+    let done = Vec.filled<bool>(units.len(), false)
+    let left = units.len()
+    let waves: Vec<Vec<u64>> = []
+    while left > 0 {
+        let wave: Vec<u64> = []
+        for u in 0..units.len() {
+            if done[u] { continue }
+            let ok = true
+            for d in units[u].depends_on_units { ok = ok && done[d] }
+            if ok { wave.push(u) }
+        }
+        if wave.is_empty() { fail Bad { msg: "internal error: units form a cycle" } }
+        for u in wave { done[u] = true }
+        left -= wave.len()
+        waves.push(move wave)
+    }
+    Graph { units, conflicts, waves }
+}
+
+/// Estimated wall time run wave by wave, and with each unit started once its own
+/// dependencies finish. Both assume enough workers.
+fn schedule_secs(units: Vec<Unit>, waves: Vec<Vec<u64>>) -> (f64, f64) {
+    let finish = Vec.filled<f64>(units.len(), 0.0)
+    let by_wave = 0.0
+    for wave in waves {
+        let longest = 0.0
+        for u in wave {
+            let start = 0.0
+            for d in units[u].depends_on_units { start = std.f64.max(start, finish[d]) }
+            finish[u] = start + units[u].est_secs
+            longest = std.f64.max(longest, units[u].est_secs)
+        }
+        by_wave += longest
+    }
+    let last = 0.0
+    for f in finish { last = std.f64.max(last, f) }
+    (by_wave, last)
+}
+
+// ---- Simulation
+
+fn round1(x: f64) -> f64 { std.f64.round(x * 10.0) / 10.0 }
+
+fn stats(move toks: Vec<u64>, move secs: Vec<f64>, lock_sum: f64, retry_hits: u64) -> SimStats {
+    let runs = toks.len()
+    let r = runs.to_f64()
+    toks.sort_unstable()
+    secs.sort_by { (a: f64, b: f64) -> Ordering => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    SimStats {
+        tok_p10: toks[runs / 10]
+        tok_p50: toks[runs / 2]
+        tok_p90: toks[runs * 9 / 10]
+        s_p10: round1(secs[runs / 10])
+        s_p50: round1(secs[runs / 2])
+        s_p90: round1(secs[runs * 9 / 10])
+        lock_wait: round1(lock_sum / r)
+        retry_pct: std.f64.round(retry_hits.to_f64() / r * 1000.0) / 10.0
+    }
+}
+
+// One strong agent: one session, no locks, context grows with every task.
+fn sim_single(mut rng: Rng, tasks: Vec<Task>, runs: u64, prefix: f64) -> SimStats {
+    let toks = Vec.with_capacity<u64>(runs)
+    let secs = Vec.with_capacity<f64>(runs)
+    let hits: u64 = 0
+    for _ in 0..runs {
+        let jitter = rng.uniform(0.85, 1.20)
+        let cum = prefix
+        let total_t = prefix
+        let total_s = 0.0
+        let had_retry = false
+        for t in tasks {
+            if t.deterministic_local {
+                total_s += t.est_secs * 0.2
+                continue
+            }
+            let retry = rng.uniform(0.0, 1.0) < 0.08
+            had_retry = had_retry || retry
+            let mult = if retry { 1.45 } else { 1.0 }
+            let est = t.est_tokens.to_f64()
+            total_t += (est + cum * 0.18) * mult * jitter
+            cum += est * 0.25
+            total_s += t.est_secs * mult * jitter
+        }
+        if had_retry { hits += 1 }
+        toks.push(total_t.to_u64())
+        secs.push(total_s)
+    }
+    stats(move toks, move secs, 0.0, hits)
+}
+
+// Unpartitioned swarm: one worker per task, a cold prefix each, lock contention, misalignment.
+fn sim_naive(mut rng: Rng, tasks: Vec<Task>, conflicts: u64, runs: u64, prefix: f64) -> SimStats {
+    let toks = Vec.with_capacity<u64>(runs)
+    let secs = Vec.with_capacity<f64>(runs)
+    let hits: u64 = 0
+    let lock_sum = 0.0
+    let workers = std.num.max(tasks.len(), 1)
+    let w = workers.to_f64()
+    let c = conflicts.to_f64()
+    let mast_p = std.f64.min(0.12 + 0.07 * (workers - 1).to_f64() + 0.14 * c, 0.85)
+    for _ in 0..runs {
+        let jitter = rng.uniform(0.85, 1.20)
+        let total_t = 0.0
+        let max_s = 0.0
+        let had_retry = false
+        let lock_wait = c * rng.uniform(12.0, 38.0)
+        lock_sum += lock_wait
+        for t in tasks {
+            let retry = rng.uniform(0.0, 1.0) < mast_p
+            had_retry = had_retry || retry
+            let mult = if retry { 1.85 } else { 1.0 }
+            total_t += (prefix + t.est_tokens.to_f64()) * mult * jitter
+            let s = t.est_secs * mult * jitter
+            if s > max_s { max_s = s }
+        }
+        total_t += prefix + w * 1800.0
+        if had_retry { hits += 1 }
+        toks.push(total_t.to_u64())
+        secs.push(max_s + lock_wait + w * 4.0)
+    }
+    stats(move toks, move secs, lock_sum, hits)
+}
+
+// Conflict-free partitioned DAG: no lock wait, free or local offload, compact handoff.
+fn sim_dag(mut rng: Rng, units: Vec<Unit>, waves: Vec<Vec<u64>>, runs: u64, prefix: f64) -> SimStats {
+    let toks = Vec.with_capacity<u64>(runs)
+    let secs = Vec.with_capacity<f64>(runs)
+    let hits: u64 = 0
+    for _ in 0..runs {
+        let jitter = rng.uniform(0.85, 1.20)
+        let paid_t = 0.0
+        let total_s = 0.0
+        let had_retry = false
+        for wave in waves {
+            let wave_max = 0.0
+            let k = wave.len()
+            let mast_p = std.f64.min(0.06 + 0.02 * (k - 1).to_f64(), 0.25)
+            for ui in wave {
+                let u = units[ui]
+                let local = u.provider.starts_with("local-rust")
+                let retry = if u.paid_token_factor == 0.0 && local { false } else { rng.uniform(0.0, 1.0) < mast_p }
+                had_retry = had_retry || retry
+                let mult = if retry { 1.35 } else { 1.0 }
+                let raw = if local { 0.0 } else { (prefix + u.est_tokens.to_f64()) * mult * jitter }
+                paid_t += raw * u.paid_token_factor
+                let s = u.est_secs * mult * jitter
+                if s > wave_max { wave_max = s }
+            }
+            paid_t += 250.0 * k.to_f64()
+            total_s += wave_max
+        }
+        if had_retry { hits += 1 }
+        toks.push(paid_t.to_u64())
+        secs.push(total_s)
+    }
+    stats(move toks, move secs, 0.0, hits)
+}
+
+pub fn simulate(tasks: Vec<Task>, g: Graph, runs: u64, prefix: f64) -> (SimStats, SimStats, SimStats) {
+    let rng = Rng { s: 0x5EED20261207CAFEu64 }
+    let single = sim_single(mut rng, tasks, runs, prefix)
+    let naive = sim_naive(mut rng, tasks, g.conflicts, runs, prefix)
+    let dag = sim_dag(mut rng, g.units, g.waves, runs, prefix)
+    (single, naive, dag)
+}
+
+/// `--paid-factor F`: every LLM unit is really a spawned subagent of the caller, so price it at
+/// F instead of the flash/free-pool routing guess. Local 0-token units stay free.
+fn apply_paid_factor(mut units: Vec<Unit>, f: f64) {
+    for u in mut units {
+        if !u.provider.starts_with("local-rust") && !u.provider.starts_with("ollama-local") {
+            u.provider = "spawned-subagent"
+            u.paid_token_factor = f
+        }
+    }
+}
+
+/// True when the "DAG" is one paid unit, i.e. the same single agent, so comparing them would
+/// fake a win.
+fn collapsed_to_single(units: Vec<Unit>) -> bool {
+    units.len() == 1 && units[0].paid_token_factor >= 1.0
+}
+
+fn fixed(x: f64, d: u64) -> str { std.text.fmt_f64_fixed_ties_even(x, d) }
+
+// Rust prints a whole f64 as `3000`; Blood prints `3000.0`.
+fn plain(x: f64) -> str {
+    let s = "$x"
+    if s.ends_with(".0") { s[0..s.len() - 2].clone() } else { s }
+}
+
+pub fn decide_verdict(single: SimStats, dag: SimStats, collapsed: bool) -> (str, str) {
+    if collapsed {
+        return ("SINGLE_AGENT_WINS", "Honesty Gate: DAG collapses to 1 paid unit (file conflicts merged every task) = a single agent; run it directly.")
+    }
+    let tok = if single.tok_p50 > 0 { (1.0 - dag.tok_p50.to_f64() / single.tok_p50.to_f64()) * 100.0 } else { 0.0 }
+    let time = if single.s_p50 > 0.0 { (1.0 - dag.s_p50 / single.s_p50) * 100.0 } else { 0.0 }
+    let a = fixed(tok, 1)
+    let b = fixed(time, 1)
+    if tok >= 10.0 || (time >= 20.0 && dag.tok_p90 <= single.tok_p90) {
+        ("MIZAN_DAG_WINS", "Modelled estimate: $a% fewer paid tokens (p50) and $b% less wall-clock (p50) than one frontier agent. No two units in a wave touch the same file.")
+    } else {
+        ("SINGLE_AGENT_WINS", "Honesty Gate (modelled estimate): DAG only shifts tokens $a% / time $b%. Orchestration adds overhead without real gain. Run directly in 1 strong agent!")
+    }
+}
+
+// ---- Output
+
+fn waves_json(g: Graph) -> str {
+    let out = "["
+    for wi in 0..g.waves.len() {
+        if wi > 0 { out.push(",") }
+        out.push("[")
+        let wave = g.waves[wi]
+        for k in 0..wave.len() {
+            if k > 0 { out.push(",") }
+            let u = g.units[wave[k]]
+            let after: Vec<str> = []
+            for d in u.depends_on_units { after.push(json_str(g.units[d].id)) }
+            out.push("{\"unit\":${json_str(u.id)},\"provider\":\"${u.provider}\",\"merged_lock\":${u.merged_due_to_lock},\"est_tokens\":${u.est_tokens},\"est_secs\":${fixed(u.est_secs, 1)},\"after\":[${std.text.join(after, ",")}]}")
+        }
+        out.push("]")
+    }
+    out.push("]")
+    out
+}
+
+fn stats_json(s: SimStats) -> str {
+    "{\"paid_tok_p10\":${s.tok_p10},\"paid_tok_p50\":${s.tok_p50},\"paid_tok_p90\":${s.tok_p90},\"wall_s_p10\":${fixed(s.s_p10, 1)},\"wall_s_p50\":${fixed(s.s_p50, 1)},\"wall_s_p90\":${fixed(s.s_p90, 1)},\"lock_wait_s\":${fixed(s.lock_wait, 1)},\"retry_pct\":${fixed(s.retry_pct, 1)}}"
+}
+
+pub struct Opts { path: str, runs: u64 = 5000, prefix: f64 = 3000.0, paid: Option<f64> = .None, log: Option<str> = .None }
+
+fn parse_args(args: Vec<str>) -> Opts fails { Bad } {
+    if args.is_empty() { fail Bad { msg: "" } }
+    let o = Opts { path: args[0].clone() }
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i]
+        let v = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        if a == "--runs" {
+            let n = std.num.parse_u64(v) ?? 0
+            if n < 1 || n > 10000000 { fail Bad { msg: "--runs needs a whole number from 1 to 10000000" } }
+            o.runs = n
+        } else if a == "--prefix" {
+            let n = std.num.parse_f64(v) ?? -1.0
+            if !(n >= 0.0 && n <= 1e9) { fail Bad { msg: "--prefix needs a token count from 0 to 1e9" } }
+            o.prefix = n
+        } else if a == "--paid-factor" {
+            let n = std.num.parse_f64(v) ?? -1.0
+            if !(n >= 0.0 && n <= 100.0) { fail Bad { msg: "--paid-factor needs a number from 0 to 100" } }
+            o.paid = .Some(n)
+        } else if a == "--log" {
+            if i + 1 >= args.len() { fail Bad { msg: "--log needs a file path" } }
+            o.log = .Some(v)
+        } else {
+            fail Bad { msg: "unknown argument $a" }
+        }
+        i += 2
+    }
+    o
+}
+
+fn append_log(path: str, line: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = std.path.parent(path) ?? ""
+    if dir != "" { std.sys.Fs.make_dir_all(dir) ?? () }
+    let fd = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, line)?
+}
+
+fn run(o: Opts, raw: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let t0 = std.sys.Clock.now()
+    let tasks = parse_tasks(raw) catch {
+        Bad { msg } => { std.sys.Stdio.eprintln("Invalid task JSON: $msg"); return 1 }
+    }
+    let g = build_units(tasks) catch {
+        Bad { msg } => { std.sys.Stdio.eprintln("DAG error: $msg"); return 1 }
+    }
+    if o.paid is .Some(f) { apply_paid_factor(mut g.units, f) }
+    let (single, naive, dag) = simulate(tasks, g, o.runs, o.prefix)
+    let (verdict, reason) = decide_verdict(single, dag, collapsed_to_single(g.units))
+    let ms = (std.sys.Clock.now() - t0).to_f64() / 1000000.0
+    let (by_wave, when_ready) = schedule_secs(g.units, g.waves)
+    let out = "{\n  \"engine\": \"mizan-dag (Blood)\",\n"
+    out.push("  \"runtime_ms\": ${fixed(ms, 2)},\n  \"monte_carlo_runs\": ${o.runs},\n  \"spawn_prefix_tokens\": ${plain(o.prefix)},\n")
+    out.push("  \"tasks_in\": ${tasks.len()},\n  \"conflict_edges_merged\": ${g.conflicts},\n  \"execution_units\": ${g.units.len()},\n")
+    out.push("  \"verdict\": \"$verdict\",\n  \"reason\": ${json_str(reason)},\n")
+    out.push("  \"savings_basis\": \"modelled, not measured: prices and retry rates are fixed assumptions\",\n")
+    out.push("  \"wave_count\": ${g.waves.len()},\n")
+    out.push("  \"schedule\": {\"by_wave_s\": ${fixed(by_wave, 1)}, \"start_when_ready_s\": ${fixed(when_ready, 1)}},\n")
+    out.push("  \"waves\": ${waves_json(g)},\n  \"strategies\": {\n")
+    out.push("    \"single_frontier\": ${stats_json(single)},\n")
+    out.push("    \"naive_swarm\": ${stats_json(naive)},\n")
+    out.push("    \"mizan_dag\": ${stats_json(dag)}\n  }\n}\n")
+    std.sys.Stdio.write_out(out)?
+    if o.log is .Some(lp) {
+        let line = "{\"tasks\":${tasks.len()},\"conflicts\":${g.conflicts},\"units\":${g.units.len()},\"verdict\":\"$verdict\",\"single_p50_tok\":${single.tok_p50},\"dag_p50_tok\":${dag.tok_p50},\"single_p50_s\":${fixed(single.s_p50, 1)},\"dag_p50_s\":${fixed(dag.s_p50, 1)},\"runtime_ms\":${fixed(ms, 2)}}\n"
+        append_log(lp, line) catch {
+            std.sys.IoError { .. } => std.sys.Stdio.eprintln("Warning: could not write the log $lp")
+        }
+    }
+    0
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let o = parse_args(std.os.args()) catch {
+            Bad { msg } => {
+                if msg != "" { std.sys.Stdio.eprintln(msg) }
+                std.sys.Stdio.eprintln(USAGE)
+                return 2
+            }
+        }
+        let raw = std.sys.Fs.read_text(o.path) catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("Failed to read ${o.path}")
+                return 1
+            }
+        }
+        run(o, raw)?
+    }
+}

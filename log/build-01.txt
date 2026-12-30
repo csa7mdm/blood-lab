@@ -1,0 +1,5 @@
+ok: built mizan_dag.main -> <tools>/dag-blood.exe
+
+real	0m11.939s
+user	0m0.015s
+sys	0m0.030s

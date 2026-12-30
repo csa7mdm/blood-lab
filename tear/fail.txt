@@ -1,0 +1,22 @@
+FAIL test single-flight (lock.tear.ts) — 32/33 passed, 1 failed (393 steps)
+  failed: assert:never-overlap-a-live-lock (assert)
+    reply assertion never-overlap-a-live-lock failed at step 5: reply to app/start (sent in step 5): A started while B still held an unexpired lock
+    shrunk from 9 to 5 steps in 38 trials
+  steps:
+    1. start {"w":"A"}
+       reply: "running"
+       state: {"fresh":["A"]}
+    2. expire
+       reply: "aged"
+       state: {"fresh":[]}
+    3. start {"w":"B"}
+       reply: "running"
+       state: {"fresh":["B"]}
+    4. finish {"w":"A"}
+       reply: "done"
+       state: {"fresh":["B"]}
+    5. start {"w":"A"}
+       reply: "running"
+       state: {"fresh":["B"]}
+       failure: assert:never-overlap-a-live-lock (never-overlap-a-live-lock): reply to app/start (sent in step 5): A started while B still held an unexpired lock
+  replay: tear test lock.tear.ts --test single-flight --replay tpbt1_VFBCVAEBx4gg-Wpe8d8FAAAHAAAAAAAGBwAAAAAAAgcAAAAAAAEHAAAAAAAABwAAAACFUAdv

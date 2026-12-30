@@ -1,0 +1,25 @@
+cases 824 accepted 682 rejected 142 mismatches 576
+--- ['--prefix', '3000', '--paid-factor', '0.35'] {"tasks":[
+            {"id":"A","est_tokens":8000,"est_secs":20,"write_files":["server.mjs"],"needs_frontier":true},
+            {"id":"B","est_tokens":8000,"est_secs":20,"write_files":["server.mjs"],"needs_frontier":true}
+        ]}
+rust 0 b'{\n      "monte_carlo_runs": 5000,\n  "spawn_prefix_tokens": 3000,\n  "tasks_in": 2,\n  "conflict_edges_merged": 1,\n  "execution_units": 1,\n  "verdict": "MIZAN_DAG_WINS",\n  "reason": "Modelled estimate: 66.5% fewer paid tokens (p50) and 1.4% less wall-clock (p50) '
+blood 0 b'{\n      "monte_carlo_runs": 5000,\n  "spawn_prefix_tokens": 3000.0,\n  "tasks_in": 2,\n  "conflict_edges_merged": 1,\n  "execution_units": 1,\n  "verdict": "MIZAN_DAG_WINS",\n  "reason": "Modelled estimate: 66.5% fewer paid tokens (p50) and 1.4% less wall-clock (p50'
+--- ['--prefix', '3000', '--paid-factor', '1.0'] {"tasks":[
+            {"id":"A","est_tokens":8000,"est_secs":20,"write_files":["server.mjs"],"needs_frontier":true},
+            {"id":"B","est_tokens":8000,"est_secs":20,"write_files":["server.mjs"],"needs_frontier":true}
+        ]}
+rust 0 b'{\n      "monte_carlo_runs": 5000,\n  "spawn_prefix_tokens": 3000,\n  "tasks_in": 2,\n  "conflict_edges_merged": 1,\n  "execution_units": 1,\n  "verdict": "SINGLE_AGENT_WINS",\n  "reason": "Honesty Gate: DAG collapses to 1 paid unit (file conflicts merged every task)'
+blood 0 b'{\n      "monte_carlo_runs": 5000,\n  "spawn_prefix_tokens": 3000.0,\n  "tasks_in": 2,\n  "conflict_edges_merged": 1,\n  "execution_units": 1,\n  "verdict": "SINGLE_AGENT_WINS",\n  "reason": "Honesty Gate: DAG collapses to 1 paid unit (file conflicts merged every tas'
+--- ['--prefix', '68410', '--paid-factor', '0.35'] {"tasks":[
+            {"id":"A","est_tokens":8000,"est_secs":20,"write_files":["server.mjs"],"needs_frontier":true},
+            {"id":"B","est_tokens":8000,"est_secs":20,"write_files":["server.mjs"],"needs_frontier":true}
+        ]}
+rust 0 b'{\n      "monte_carlo_runs": 5000,\n  "spawn_prefix_tokens": 68410,\n  "tasks_in": 2,\n  "conflict_edges_merged": 1,\n  "execution_units": 1,\n  "verdict": "MIZAN_DAG_WINS",\n  "reason": "Modelled estimate: 72.3% fewer paid tokens (p50) and 1.4% less wall-clock (p50)'
+blood 0 b'{\n      "monte_carlo_runs": 5000,\n  "spawn_prefix_tokens": 68410.0,\n  "tasks_in": 2,\n  "conflict_edges_merged": 1,\n  "execution_units": 1,\n  "verdict": "MIZAN_DAG_WINS",\n  "reason": "Modelled estimate: 72.3% fewer paid tokens (p50) and 1.4% less wall-clock (p5'
+--- ['--prefix', '68410', '--paid-factor', '1.0'] {"tasks":[
+            {"id":"A","est_tokens":8000,"est_secs":20,"write_files":["server.mjs"],"needs_frontier":true},
+            {"id":"B","est_tokens":8000,"est_secs":20,"write_files":["server.mjs"],"needs_frontier":true}
+        ]}
+rust 0 b'{\n      "monte_carlo_runs": 5000,\n  "spawn_prefix_tokens": 68410,\n  "tasks_in": 2,\n  "conflict_edges_merged": 1,\n  "execution_units": 1,\n  "verdict": "SINGLE_AGENT_WINS",\n  "reason": "Honesty Gate: DAG collapses to 1 paid unit (file conflicts merged every task'
+blood 0 b'{\n      "monte_carlo_runs": 5000,\n  "spawn_prefix_tokens": 68410.0,\n  "tasks_in": 2,\n  "conflict_edges_merged": 1,\n  "execution_units": 1,\n  "verdict": "SINGLE_AGENT_WINS",\n  "reason": "Honesty Gate: DAG collapses to 1 paid unit (file conflicts merged every ta'

@@ -1,0 +1,5 @@
+Package {
+    name: "mizan_dag"
+    version: "0.1.0"
+    entry: "mizan_dag.main"
+}

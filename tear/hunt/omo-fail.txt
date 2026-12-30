@@ -1,0 +1,37 @@
+FAIL test two-holders (hunt.tear.ts) — 5/6 passed, 1 failed (130 steps)
+  failed: assert:one-holder (assert)
+    check assertion one-holder failed at step 10: P1 and P2 both hold the lock
+  steps:
+    1. go("P1")
+       reply: "writeFileSync:open"
+       state: {}
+    2. go("P2")
+       reply: "writeFileSync:open"
+       state: {}
+    3. go("P2")
+       reply: "writeFileSync:write"
+       state: {}
+    4. go("P1")
+       reply: "readFileSync"
+       state: {}
+    5. go("P1")
+       reply: "readFileSync"
+       state: {}
+    6. go("P1")
+       reply: "unlinkSync"
+       state: {}
+    7. go("P1")
+       reply: "writeFileSync:open"
+       state: {}
+    8. go("P1")
+       reply: "writeFileSync:write"
+       state: {}
+    9. go("P1")
+       reply: "HELD"
+       state: {}
+    10. go("P2")
+       reply: "HELD"
+       state: {}
+       failure: assert:one-holder (one-holder): P1 and P2 both hold the lock
+  replay: tear test hunt.tear.ts --test two-holders --replay tpbt1_VFBCVAEBkh-z2byubc0KAAACAAAAAAABAgAAAAAAAQIAAAAAAAACAAAAAAAAAgAAAAAAAAIAAAAAAAACAAAAAAAAAgAAAAAAAAIAAAAAAAECAAAAAEIpyog
+exit 1

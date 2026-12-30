@@ -1,0 +1,414 @@
+{
+ "summary": {
+  "candidates": 173,
+  "picked": 40,
+  "compiled": 40,
+  "tests_caught": 17,
+  "diff_caught": 34,
+  "only_tests": 0,
+  "only_diff": 17,
+  "neither": 6
+ },
+ "mutants": [
+  {
+   "compiles": true,
+   "line": 756,
+   "code": "units.len() == 1 && units[0].paid_token_factor >= 1.0",
+   "change": "&& -> ||",
+   "tests_caught": false,
+   "tests_s": 0.8,
+   "diff_caught": true,
+   "diff_s": 8.96
+  },
+  {
+   "compiles": true,
+   "line": 181,
+   "code": "self.i - start",
+   "change": "- -> +",
+   "tests_caught": true,
+   "tests_s": 0.42,
+   "diff_caught": true,
+   "diff_s": 7.39
+  },
+  {
+   "compiles": true,
+   "line": 449,
+   "code": "return true;",
+   "change": "true -> false",
+   "tests_caught": true,
+   "tests_s": 0.83,
+   "diff_caught": true,
+   "diff_s": 7.28
+  },
+  {
+   "compiles": true,
+   "line": 665,
+   "code": "let s = t.est_secs * mult * jitter;",
+   "change": "* -> /",
+   "tests_caught": false,
+   "tests_s": 1.19,
+   "diff_caught": true,
+   "diff_s": 9.45
+  },
+  {
+   "compiles": true,
+   "line": 845,
+   "code": "let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;",
+   "change": "* -> /",
+   "tests_caught": false,
+   "tests_s": 0.96,
+   "diff_caught": false,
+   "diff_s": 12.17
+  },
+  {
+   "compiles": true,
+   "line": 257,
+   "code": "u = 0x10000 + ((u - 0xD800) << 10) + (low - 0xDC00);",
+   "change": "- -> +",
+   "tests_caught": true,
+   "tests_s": 1.14,
+   "diff_caught": true,
+   "diff_s": 7.3
+  },
+  {
+   "compiles": true,
+   "line": 637,
+   "code": "cum_ctx += t.est_tokens as f64 * 0.25;",
+   "change": "* -> /",
+   "tests_caught": false,
+   "tests_s": 0.95,
+   "diff_caught": true,
+   "diff_s": 7.31
+  },
+  {
+   "compiles": true,
+   "line": 764,
+   "code": "let tok_saving_pct = if single.paid_tokens_p50 > 0 {",
+   "change": "> -> >=",
+   "tests_caught": false,
+   "tests_s": 1.04,
+   "diff_caught": true,
+   "diff_s": 6.88
+  },
+  {
+   "compiles": true,
+   "line": 237,
+   "code": "self.i += 1;",
+   "change": "+= -> -=",
+   "tests_caught": true,
+   "tests_s": 25.02,
+   "diff_caught": true,
+   "diff_s": 16.72
+  },
+  {
+   "compiles": true,
+   "line": 695,
+   "code": "rng.uniform(0.0, 1.0) < mast_p",
+   "change": "< -> <=",
+   "tests_caught": false,
+   "tests_s": 0.6,
+   "diff_caught": false,
+   "diff_s": 2.98
+  },
+  {
+   "compiles": true,
+   "line": 775,
+   "code": "|| (time_saving_pct >= 20.0 && dag.paid_tokens_p90 <= single.paid_tokens_p90)",
+   "change": "&& -> ||",
+   "tests_caught": true,
+   "tests_s": 0.31,
+   "diff_caught": true,
+   "diff_s": 8.98
+  },
+  {
+   "compiles": true,
+   "line": 629,
+   "code": "let retry = rng.uniform(0.0, 1.0) < 0.08;",
+   "change": "< -> <=",
+   "tests_caught": false,
+   "tests_s": 1.7,
+   "diff_caught": false,
+   "diff_s": 7.53
+  },
+  {
+   "compiles": true,
+   "line": 664,
+   "code": "total_t += (cold_prefix + t.est_tokens as f64) * mult * jitter;",
+   "change": "* -> /",
+   "tests_caught": false,
+   "tests_s": 0.9,
+   "diff_caught": true,
+   "diff_s": 7.52
+  },
+  {
+   "compiles": true,
+   "line": 257,
+   "code": "u = 0x10000 + ((u - 0xD800) << 10) + (low - 0xDC00);",
+   "change": "+ -> -",
+   "tests_caught": true,
+   "tests_s": 2.04,
+   "diff_caught": true,
+   "diff_s": 11.9
+  },
+  {
+   "compiles": true,
+   "line": 650,
+   "code": "+ 0.07 * (n_workers.saturating_sub(1) as f64)",
+   "change": "+ -> -",
+   "tests_caught": false,
+   "tests_s": 1.7,
+   "diff_caught": true,
+   "diff_s": 11.57
+  },
+  {
+   "compiles": true,
+   "line": 431,
+   "code": "if waiting[j] == 0 {",
+   "change": "== -> !=",
+   "tests_caught": true,
+   "tests_s": 1.58,
+   "diff_caught": true,
+   "diff_s": 7.05
+  },
+  {
+   "compiles": true,
+   "line": 775,
+   "code": "|| (time_saving_pct >= 20.0 && dag.paid_tokens_p90 <= single.paid_tokens_p90)",
+   "change": ">= -> >",
+   "tests_caught": false,
+   "tests_s": 1.44,
+   "diff_caught": false,
+   "diff_s": 7.41
+  },
+  {
+   "compiles": true,
+   "line": 704,
+   "code": "(cold_prefix + u.est_tokens as f64) * mult * jitter",
+   "change": "* -> /",
+   "tests_caught": false,
+   "tests_s": 1.4,
+   "diff_caught": true,
+   "diff_s": 5.86
+  },
+  {
+   "compiles": true,
+   "line": 455,
+   "code": "false",
+   "change": "false -> true",
+   "tests_caught": true,
+   "tests_s": 0.59,
+   "diff_caught": true,
+   "diff_s": 6.0
+  },
+  {
+   "compiles": true,
+   "line": 666,
+   "code": "if s > max_s {",
+   "change": "> -> >=",
+   "tests_caught": false,
+   "tests_s": 1.28,
+   "diff_caught": false,
+   "diff_s": 4.81
+  },
+  {
+   "compiles": true,
+   "line": 501,
+   "code": "if c == Conflict::None || next[i].contains(&j) {",
+   "change": "== -> !=",
+   "tests_caught": true,
+   "tests_s": 0.26,
+   "diff_caught": true,
+   "diff_s": 9.28
+  },
+  {
+   "compiles": true,
+   "line": 714,
+   "code": "total_s += wave_max_s;",
+   "change": "+= -> -=",
+   "tests_caught": false,
+   "tests_s": 1.13,
+   "diff_caught": true,
+   "diff_s": 7.63
+  },
+  {
+   "compiles": true,
+   "line": 765,
+   "code": "(1.0 - (dag.paid_tokens_p50 as f64 / single.paid_tokens_p50 as f64)) * 100.0",
+   "change": "- -> +",
+   "tests_caught": true,
+   "tests_s": 0.43,
+   "diff_caught": true,
+   "diff_s": 7.41
+  },
+  {
+   "compiles": true,
+   "line": 191,
+   "code": "if n == 0 || (leading_zero && n > 1) {",
+   "change": "== -> !=",
+   "tests_caught": true,
+   "tests_s": 0.49,
+   "diff_caught": true,
+   "diff_s": 10.17
+  },
+  {
+   "compiles": true,
+   "line": 264,
+   "code": "c if c < ' ' => return Err(\"raw control character in a string\".into()),",
+   "change": "< -> <=",
+   "tests_caught": true,
+   "tests_s": 1.72,
+   "diff_caught": true,
+   "diff_s": 12.17
+  },
+  {
+   "compiles": true,
+   "line": 635,
+   "code": "let turn_tok = (t.est_tokens as f64 + cum_ctx * 0.18) * mult * jitter;",
+   "change": "+ -> -",
+   "tests_caught": false,
+   "tests_s": 1.23,
+   "diff_caught": true,
+   "diff_s": 8.02
+  },
+  {
+   "compiles": true,
+   "line": 775,
+   "code": "|| (time_saving_pct >= 20.0 && dag.paid_tokens_p90 <= single.paid_tokens_p90)",
+   "change": "|| -> &&",
+   "tests_caught": false,
+   "tests_s": 1.77,
+   "diff_caught": true,
+   "diff_s": 7.48
+  },
+  {
+   "compiles": true,
+   "line": 250,
+   "code": "&& self.s.as_bytes()[self.i..].starts_with(b\"\\\\u\")",
+   "change": "&& -> ||",
+   "tests_caught": true,
+   "tests_s": 1.3,
+   "diff_caught": true,
+   "diff_s": 6.71
+  },
+  {
+   "compiles": true,
+   "line": 733,
+   "code": "wall_s_p90: (secs[(runs * 9) / 10] * 10.0).round() / 10.0,",
+   "change": "* -> /",
+   "tests_caught": false,
+   "tests_s": 1.04,
+   "diff_caught": true,
+   "diff_s": 6.15
+  },
+  {
+   "compiles": true,
+   "line": 398,
+   "code": "if share(&a.write_files, &b.write_files) || (a.needs_local_gpu && b.needs_local_gpu) {",
+   "change": "|| -> &&",
+   "tests_caught": true,
+   "tests_s": 0.56,
+   "diff_caught": true,
+   "diff_s": 5.55
+  },
+  {
+   "compiles": true,
+   "line": 626,
+   "code": "total_s += t.est_secs * 0.2;",
+   "change": "* -> /",
+   "tests_caught": false,
+   "tests_s": 1.51,
+   "diff_caught": true,
+   "diff_s": 8.86
+  },
+  {
+   "compiles": true,
+   "line": 132,
+   "code": "self.i += 1;",
+   "change": "+= -> -=",
+   "tests_caught": true,
+   "tests_s": 0.38,
+   "diff_caught": true,
+   "diff_s": 7.38
+  },
+  {
+   "compiles": true,
+   "line": 708,
+   "code": "if s > wave_max_s {",
+   "change": "> -> >=",
+   "tests_caught": false,
+   "tests_s": 0.88,
+   "diff_caught": false,
+   "diff_s": 7.21
+  },
+  {
+   "compiles": true,
+   "line": 194,
+   "code": "if self.peek() == Some(b'.') {",
+   "change": "== -> !=",
+   "tests_caught": true,
+   "tests_s": 0.49,
+   "diff_caught": true,
+   "diff_s": 8.92
+  },
+  {
+   "compiles": true,
+   "line": 769,
+   "code": "let time_saving_pct = if single.wall_s_p50 > 0.0 {",
+   "change": "> -> >=",
+   "tests_caught": false,
+   "tests_s": 0.93,
+   "diff_caught": true,
+   "diff_s": 12.41
+  },
+  {
+   "compiles": true,
+   "line": 462,
+   "code": "if tasks.iter().all(|t| t.needs_local_gpu && !t.needs_frontier) {",
+   "change": "&& -> ||",
+   "tests_caught": true,
+   "tests_s": 0.51,
+   "diff_caught": true,
+   "diff_s": 7.12
+  },
+  {
+   "compiles": true,
+   "line": 69,
+   "code": "lo + f * (hi - lo)",
+   "change": "+ -> -",
+   "tests_caught": false,
+   "tests_s": 0.88,
+   "diff_caught": true,
+   "diff_s": 6.59
+  },
+  {
+   "compiles": true,
+   "line": 637,
+   "code": "cum_ctx += t.est_tokens as f64 * 0.25;",
+   "change": "+= -> -=",
+   "tests_caught": false,
+   "tests_s": 0.78,
+   "diff_caught": true,
+   "diff_s": 6.39
+  },
+  {
+   "compiles": true,
+   "line": 398,
+   "code": "if share(&a.write_files, &b.write_files) || (a.needs_local_gpu && b.needs_local_gpu) {",
+   "change": "&& -> ||",
+   "tests_caught": false,
+   "tests_s": 0.97,
+   "diff_caught": true,
+   "diff_s": 4.84
+  },
+  {
+   "compiles": true,
+   "line": 704,
+   "code": "(cold_prefix + u.est_tokens as f64) * mult * jitter",
+   "change": "* -> /",
+   "tests_caught": false,
+   "tests_s": 0.94,
+   "diff_caught": true,
+   "diff_s": 5.0
+  }
+ ]
+}
