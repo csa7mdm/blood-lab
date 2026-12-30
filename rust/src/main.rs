@@ -1007,3 +1007,11 @@ mod tests {
         assert_eq!(units[0].provider, "ollama-local-rtx2060-seq");
     }
 }
+
+// Entry point for fuzz/; compiled only by cargo-fuzz.
+#[cfg(fuzzing)]
+pub fn fuzz_one(raw: &str) {
+    if let Ok(tasks) = parse_tasks(raw) {
+        let _ = build_units(&tasks);
+    }
+}

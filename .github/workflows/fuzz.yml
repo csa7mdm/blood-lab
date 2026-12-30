@@ -1,0 +1,17 @@
+name: fuzz
+on:
+  pull_request:
+  schedule:
+    - cron: "45 3 * * 1"
+  workflow_dispatch:
+permissions: read-all
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly-2026-12-01 --profile minimal
+      - run: cargo install cargo-fuzz --locked --version 0.13.2
+      - run: cargo +nightly-2026-12-01 fuzz run plan -- -max_total_time=120 -max_len=4096

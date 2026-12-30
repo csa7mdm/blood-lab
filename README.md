@@ -61,6 +61,12 @@ We pointed [tear](https://github.com/anomalyco/tear) 0.4.0 at the lock Mizan use
 
 We found this in testing. We have no evidence it ever happened in real use.
 
+## Input and options
+
+Both builds take one plan file: `mizan-dag <tasks.json> [--runs 5000] [--prefix 3000] [--paid-factor 1.0] [--log <file.jsonl>]`.
+
+The file is a JSON array of tasks, or `{"tasks": [...]}`. Each task has an `id` and may have `est_tokens`, `est_secs`, `read_files`, `write_files`, `depends_on`, `non_pii`, `deterministic_local`, `needs_frontier` and `needs_local_gpu`. The result is JSON on standard output. Exit code 1 means the plan was rejected, 2 means wrong arguments.
+
 ## Reproduce
 
 ```bash

@@ -17,5 +17,6 @@ cd rust && cargo test --locked
 If you changed the port, also run the steps under **Reproduce** in the README and attach the output.
 
 - Keep one pull request to one change.
+- A change in behaviour needs a test that fails without it.
 - Add new logs under `log/`; do not edit old ones.
 - Say which machine, OS and compiler versions produced any number.
