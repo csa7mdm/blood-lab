@@ -1,6 +1,7 @@
 # blood-lab: a real 900-line Rust tool, ported to Blood on Windows 11
 
 [![ci](https://github.com/csa7mdm/blood-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/csa7mdm/blood-lab/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/csa7mdm/blood-lab/badge)](https://scorecard.dev/viewer/?uri=github.com/csa7mdm/blood-lab)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Blood 0.0.26](https://img.shields.io/badge/Blood-0.0.26-dc1f3a)
 
